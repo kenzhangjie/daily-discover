@@ -37,6 +37,7 @@ describe_collection_task 的 limitations 说过滤要看 `poster_linkedin_url`,
 import json
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -66,6 +67,19 @@ class AsklearError(RuntimeError):
     pass
 
 
+RETRY_AFTER_DEFAULT = 10   # 服务端没给 Retry-After 时等多久
+RETRY_AFTER_MAX = 60       # 给了也封顶,routine 总时长有 1800s 上限
+
+
+def _retry_after(headers):
+    """Retry-After 按秒数解析;缺失或是日期格式就用默认值。"""
+    try:
+        v = float((headers or {}).get("Retry-After"))
+    except (TypeError, ValueError):
+        return RETRY_AFTER_DEFAULT
+    return min(max(v, 1.0), RETRY_AFTER_MAX)
+
+
 def _slug(url):
     """从 LinkedIn 链接里取 vanity name,用来判断这条是不是本人发的。
 
@@ -86,12 +100,31 @@ class Asklear:
     ThreadPoolExecutor(4),4 < 10,安全;真要提高并发先改这个数。
     """
 
-    def __init__(self, api_key=None, base=BASE, opener=None):
+    def __init__(self, api_key=None, base=BASE, opener=None, sleep=time.sleep, clock=time.monotonic):
         self.api_key = api_key or os.environ.get("ASKLEAR_API_KEY")
         self.base = base.rstrip("/")
         self._opener = opener or urllib.request.build_opener()
+        self._sleep = sleep
+        self._clock = clock
+        # 限流闸:所有线程共用。任何一个线程吃到 429,全体停到这个时刻之后
+        self._gate = threading.Lock()
+        self._not_before = 0.0
+
+    def _wait_gate(self):
+        with self._gate:
+            wait = self._not_before - self._clock()
+        if wait > 0:
+            self._sleep(wait)
+
+    def _close_gate(self, seconds):
+        with self._gate:
+            self._not_before = max(self._not_before, self._clock() + seconds)
 
     def _call(self, method, path, body=None):
+        """429 的规矩来自官方错误页 agent.error.rate_limited:「等待 Retry-After
+        后重试一次;禁止立即或并行重试」。2026-09-27 首次全量跑,旧逻辑(各线程
+        自己等 1s/2s 就重试)让 30 个 Twitter 账号里 14 个、LinkedIn 2 个全挂在
+        POST /v1/collections/jobs 的 429 上 —— 立即重试 + 4 线程并行,两条都犯了。"""
         if not self.api_key:
             raise AsklearError("缺 ASKLEAR_API_KEY")
         data = json.dumps(body).encode() if body is not None else None
@@ -101,21 +134,31 @@ class Asklear:
                      "Content-Type": "application/json",
                      "Accept": "application/json"})
         last = None
-        for attempt in range(HTTP_RETRIES + 1):
+        rate_retried = False
+        attempt = 0
+        while True:
+            self._wait_gate()
             try:
                 with self._opener.open(req, timeout=TIMEOUT) as resp:
                     return json.loads(resp.read().decode("utf-8", "replace"))
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf-8", "replace")[:300]
-                # 4xx 是请求本身的问题,重试只是重复犯错 —— 唯独 429 例外
-                if e.code != 429 and 400 <= e.code < 500:
+                if e.code == 429:
+                    if rate_retried:
+                        raise AsklearError(f"{method} {path} → HTTP 429(已等 Retry-After 重试过一次): {detail}") from e
+                    rate_retried = True
+                    self._close_gate(_retry_after(e.headers))
+                    continue
+                # 其余 4xx 是请求本身的问题,重试只是重复犯错
+                if 400 <= e.code < 500:
                     raise AsklearError(f"{method} {path} → HTTP {e.code}: {detail}") from e
                 last = AsklearError(f"{method} {path} → HTTP {e.code}: {detail}")
             except Exception as e:  # noqa: BLE001
                 last = AsklearError(f"{method} {path} 失败: {e}")
-            if attempt < HTTP_RETRIES:
-                time.sleep(2 ** attempt)
-        raise last
+            if attempt >= HTTP_RETRIES:
+                raise last
+            self._sleep(2 ** attempt)
+            attempt += 1
 
     def estimate(self, task_code, payload):
         # 不发 task_query。MCP 收这个字段,**REST 不收** —— 2026-09-21 实测

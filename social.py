@@ -17,8 +17,8 @@
 样本在 tests/fixtures/asklear_*.json(2026-09-26 各拉一次)。跟 TikHub 比:
 
 - 时间戳三个渠道都是 unix **秒**。
-- Twitter **没有媒体字段**,配图这一项从 TikHub 切过来就丢了;author_name /
-  author_handle 全是 null,显示名只能取 sources.yaml。转发仍以 `RT @x:` 开头。
+- Twitter **没有媒体字段**,配图改从 X 的嵌入接口免费补(见下面「Twitter 配图」);
+  author_name / author_handle 全是 null,显示名只能取 sources.yaml。转发仍以 `RT @x:` 开头。
 - 小红书同样没有 xsec_token,note_id 拼不出能打开的链接,继续跳站内搜索
   (TikHub 时期就是这么处理的,见 tikhub.parse_xhs)。
 - 公众号 cover 在样本里全是 null;一次推送的头条 / 次条已经展平成多条,
@@ -31,10 +31,13 @@ Twitter 一页 20 条,高频账号(elonmusk)可能不够:只在第一页最旧�
 窗口内时才翻第二页,多花 2 积分。
 """
 import html
+import json
+import math
 import re
 import sys
 import time
 import urllib.parse
+import urllib.request
 
 import linkedin
 import models
@@ -72,6 +75,61 @@ def _key(channel, person, page=1):
     return f"dd-{channel}-{person['id']}-{day}-p{page}"
 
 
+# ── Twitter 配图 ───────────────────────────────────────────────────────
+# Asklear 的推文不带媒体。配图从 X 的单条推文嵌入接口免费补
+# (网页嵌入推文用的那个,不用登录)。2026-09-27 实测 paulg 20 条全通、9 条带图。
+#
+# 这是**非官方接口**:没有文档,随时可能改或关。所以只做补充 —— 任何失败都
+# 返回空列表,那条推文照常入库只是没图,绝不让它连累正文。
+# 同一家的「用户时间线」嵌入接口第一次请求就 429,所以推文列表仍得走 Asklear。
+
+SYNDICATION = "https://cdn.syndication.twimg.com/tweet-result"
+# 默认 urllib UA 会被 WAF 挡(见 README「默认取数器必须带 User-Agent」)
+SYNDICATION_UA = "Mozilla/5.0 (compatible; daily-discover/1.0)"
+SYNDICATION_TIMEOUT = 15
+_B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+
+def _syndication_token(tweet_id):
+    """嵌入接口要一个由 id 算出来的 token。对应 JS 里的
+    ((id / 1e15) * Math.PI).toString(36).replace(/(0+|\\.)/g, '')。
+    Python 没有 36 进制小数,手工展开 12 位小数(JS 的精度大致也在这)。"""
+    v = (int(tweet_id) / 1e15) * math.pi
+    ip, fp = int(v), v - int(v)
+    head = ""
+    while ip:
+        head = _B36[ip % 36] + head
+        ip //= 36
+    frac = ""
+    for _ in range(12):
+        fp *= 36
+        d = int(fp)
+        frac += _B36[d]
+        fp -= d
+    return re.sub(r"(0+|\.)", "", (head or "0") + "." + frac)
+
+
+def _default_syndication_get(tweet_id):
+    url = f"{SYNDICATION}?id={tweet_id}&token={_syndication_token(tweet_id)}"
+    req = urllib.request.Request(url, headers={"User-Agent": SYNDICATION_UA})
+    with urllib.request.urlopen(req, timeout=SYNDICATION_TIMEOUT) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def parse_tweet_media(payload):
+    """图片和视频封面都在 mediaDetails[].media_url_https 里,一个字段全覆盖。"""
+    return [m["media_url_https"] for m in (payload or {}).get("mediaDetails") or []
+            if isinstance(m, dict) and m.get("media_url_https")]
+
+
+def tweet_media(tweet_id, get=None):
+    try:
+        return parse_tweet_media((get or _default_syndication_get)(tweet_id))
+    except Exception as exc:  # noqa: BLE001
+        _warn(f"twitter 配图 {tweet_id} 没拿到(不影响正文): {exc}")
+        return []
+
+
 # ── Twitter ────────────────────────────────────────────────────────────
 
 def parse_twitter(data, person):
@@ -102,7 +160,7 @@ def parse_twitter(data, person):
     return out
 
 
-def fetch_twitter(client, person, asklear=None, sleep=time.sleep, now=None):
+def fetch_twitter(client, person, asklear=None, sleep=time.sleep, now=None, media_get=None):
     """client 是给 TikHub 时代留的统一签名,这里用不到。"""
     api = asklear or linkedin._default_client()
     cutoff = (now or time.time()) - CUTOFF_HOURS * 3600
@@ -118,6 +176,11 @@ def fetch_twitter(client, person, asklear=None, sleep=time.sleep, now=None):
         cursor = data.get("next_cursor") or ""
         if not (data.get("has_more") and cursor and oldest >= cutoff):
             break
+    # 只给窗口内的补图:窗口外的会被 run.collect 截掉,补了也是白请求
+    cutoff_iso = models.to_utc_iso(int(cutoff))
+    for p in posts:
+        if p.ts >= cutoff_iso and not p.media:
+            p.media = tweet_media(p.id.split(":", 1)[1], get=media_get)
     return posts
 
 

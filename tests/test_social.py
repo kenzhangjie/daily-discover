@@ -30,6 +30,9 @@ class FakeAsklear:
 
 
 TW = _fixture("asklear_twitter_user_posts.json")
+SYN_PHOTOS = _fixture("syndication_tweet_photos.json")
+SYN_VIDEO = _fixture("syndication_tweet_video.json")
+SYN_TEXT = _fixture("syndication_tweet_text_only.json")
 XHS = _fixture("asklear_xhs_user_notes.json")
 WX = _fixture("asklear_wechat_account_articles.json")
 PAULG = {"id": "paulg", "name": "Paul Graham"}
@@ -60,13 +63,13 @@ def test_twitter_second_page_only_when_first_page_still_in_window():
 
     # 第一页最旧一条仍在窗口内 → 翻第二页
     api = FakeAsklear(TW, page2)
-    social.fetch_twitter(None, PAULG, asklear=api, now=oldest + 3600)
+    social.fetch_twitter(None, PAULG, asklear=api, now=oldest + 3600, media_get=lambda tid: {})
     assert len(api.calls) == 2
     assert api.calls[1]["payload"]["cursor"] == data["next_cursor"]
 
     # 第一页已经翻出窗口 → 不翻
     api = FakeAsklear(TW)
-    social.fetch_twitter(None, PAULG, asklear=api, now=newest + 10 * 86400)
+    social.fetch_twitter(None, PAULG, asklear=api, now=newest + 10 * 86400, media_get=lambda tid: {})
     assert len(api.calls) == 1
     assert api.calls[0]["max_credits"] == 2
 
@@ -103,3 +106,47 @@ def test_run_wires_three_channels_to_social():
     assert run.DEFAULT_FETCHERS["twitter"] is social.fetch_twitter
     assert run.DEFAULT_FETCHERS["xhs"] is social.fetch_xhs
     assert run.DEFAULT_FETCHERS["wechat"] is social.fetch_wechat
+
+
+# ── 配图(X 嵌入接口)────────────────────────────────────────────────
+
+def test_tweet_media_parses_photos_and_video_poster():
+    assert social.parse_tweet_media(SYN_PHOTOS) == [
+        "https://pbs.twimg.com/media/HS8XHU7XYAAfo4C.jpg",
+        "https://pbs.twimg.com/media/HS8XvSkWkAAdRcD.jpg"]
+    video = social.parse_tweet_media(SYN_VIDEO)
+    assert len(video) == 1 and "video_thumb" in video[0]
+    assert social.parse_tweet_media(SYN_TEXT) == []
+
+
+def test_tweet_media_failure_is_soft():
+    def boom(tid):
+        raise OSError("429 rate limited")
+    assert social.tweet_media("123", get=boom) == []
+
+
+def test_token_is_non_empty_and_stable():
+    # 2026-09-27 实测接口只校验 token 非空(乱填 200、空串返回 {}),
+    # 所以这里只能断言非空且确定,验不出算法本身对不对。
+    t = social._syndication_token("2103096094481629675")
+    assert t and t == social._syndication_token("2103096094481629675")
+    assert "." not in t
+
+
+def test_fetch_twitter_fills_media_only_inside_window():
+    items = TW["result"]["data"]["items"]
+    newest = max(i["published_at"] for i in items)
+    asked = []
+
+    def media_get(tid):
+        asked.append(tid)
+        return SYN_PHOTOS
+
+    api = FakeAsklear(TW, {"result": {"data": {"items": [], "has_more": False}}})
+    # 窗口只盖住最新那一条
+    posts = social.fetch_twitter(None, PAULG, asklear=api, now=newest + 3600, media_get=media_get)
+    with_media = [p for p in posts if p.media]
+    assert len(with_media) == len(asked) >= 1
+    assert all(p.ts >= social.models.to_utc_iso(newest + 3600 - social.CUTOFF_HOURS * 3600)
+               for p in with_media)
+    assert len(asked) < len(items)          # 窗口外的一条都没请求
