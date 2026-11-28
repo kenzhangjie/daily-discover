@@ -44,7 +44,8 @@ twitter:
   - {id: "FredaDuan", name: "Freda Duan", note: "Investing @ Altimeter Capital"}
   - {id: "AravSrinivas", name: "Aravind Srinivas", note: "Aravind Srinivas perplexity ceo"}
   - {id: "Khazix0918", name: "数字生命卡兹克", note: "数字生命卡兹克"}
-
+  - {id: "katelyn_lesse", name: "Katelyn Lesse", note: "Anthropic Head of Platform Engineering"}
+  - {id: "angjiang", name: "Angela Jiang", note: " Anthropic Head of Product, Claude Platform"}
 
 xueqiu:
   # id = 雪球用户数字 id。主页 URL xueqiu.com/u/<id> 里的那串数字
@@ -214,12 +215,21 @@ linkedin:
   - {id: "dannichen1",  slot: 1, name: "", note: ""}
 
   - {id: "bcherny",     slot: 2, name: "Boris Cherny", note: "Anthropic Claude Code Lead(twitter: bcherny 已覆盖)"}
+  - {id: "katelynlesse",     slot: 2, name: "Katelyn Lesse", note: "Anthropic Head of Platform Engineering"}
+  - {id: "angelajiang",  slot: 2, name: "Angela Jiang", note: "Anthropic Head of Product, Claude Platfrom"}
+  - {id: "cat-wu", slot: 2, name: "Cat Wu", note: "OpenAI Core Products Product Lead；ex Claude Code/Cowork"}
+  - {id: "thibault-sottiaux-27195366",  slot: 2, name: "Tibo Sottiaux", note: "OpenAI Product & Platform / CoreProducts"}
+  - {id: "andrej-karpathy-9a650716", slot: 2, name: "Andrej Karpathy", note: "Anthropic pre-training"}
+
+
   - {id: "amashrabov",  slot: 2, name: "", note: ""}
   - {id: "qingyun-cao-98043167", slot: 2, name: "", note: ""}
 
   - {id: "elenaverna",    slot: 3, name: "Elena Verna", note: "增长顾问(twitter: ElenaVerna + rss 已覆盖)"}
   - {id: "adilinthewild", slot: 3, name: "", note: ""}
   - {id: "freda-d-025a3626", slot: 3, name: "", note: "疑似 Freda Duan @ Altimeter(twitter: FredaDuan),待确认"}
+
+
 
   # 四位标了「已覆盖」的在 twitter 名单里已有,LinkedIn 内容通常重合度高,
   # 每天多花 84×(当天命中的个数)。跑几轮看看重复率,不值就删。
