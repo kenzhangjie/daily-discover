@@ -102,10 +102,11 @@ def test_one_bad_item_does_not_drop_the_rest():
     assert len(posts) == 2                            # 缺 published_at 的那条被跳过
 
 
-def test_run_wires_three_channels_to_social():
-    assert run.DEFAULT_FETCHERS["twitter"] is social.fetch_twitter
-    assert run.DEFAULT_FETCHERS["xhs"] is social.fetch_xhs
-    assert run.DEFAULT_FETCHERS["wechat"] is social.fetch_wechat
+def test_run_wires_three_channels_to_tikhub():
+    import tikhub
+    assert run.DEFAULT_FETCHERS["twitter"] is tikhub.fetch_twitter
+    assert run.DEFAULT_FETCHERS["xhs"] is tikhub.fetch_xhs
+    assert run.DEFAULT_FETCHERS["wechat"] is tikhub.fetch_wechat
 
 
 # ── 配图(X 嵌入接口)────────────────────────────────────────────────

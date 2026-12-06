@@ -6,28 +6,18 @@ from datetime import datetime, timedelta, timezone
 
 import blogs
 import dedup
-import linkedin
 import models
 import publish
 import radar as radar_mod
 import rss
-import social
+import tikhub
 import xiaoyuzhou
 import xueqiu
 
-CUTOFF_HOURS = 36
-# 播客 / 订阅 / 博客是**周更级**的。36 小时的窗口意味着一周里有六天完全看不到
-# 它们:2026-09-15 实测,两个小宇宙播客最新一集分别是 12 天和 17 天前,stats 记
-# `0, ok:true` —— 如实,但页面上等于这个渠道不存在,连侧栏都没有它。
-# 给低频渠道 7 天窗口:一集播出后在页面上留一周,哪天打开都看得到本周更新了什么。
-# 帖子仍按自己的时间戳排序和分档,不会假装是今天发的。
-SLOW_CUTOFF_HOURS = 24 * 7
-# linkedin 在这里不是因为它更得慢(虽然也慢:chamath 四个月 50 条,约一周三条),
-# 是因为它**四天才轮到一次**(见 rotate_slots)。36 小时窗口配四天轮询,等于每
-# 4 天里有 2.5 天发的帖永远进不来 —— 抓回来了,被截断悄悄丢掉,stats 还显示
-# ok:true count:0,看着就像「他这几天没发」。
-# 规矩:**窗口必须 ≥ 轮询周期**。四天轮一圈,七天窗口留了三天余量。
-SLOW_CHANNELS = ("podcast", "rss", "blog", "linkedin")
+# 2026-12-06 改为每周日跑一次：常规渠道用 8 天窗口（7 天 + 1 天余量），低频渠道用 14 天
+CUTOFF_HOURS = 24 * 8
+SLOW_CUTOFF_HOURS = 24 * 14
+SLOW_CHANNELS = ("podcast", "rss", "blog")
 CONCURRENCY = 4
 
 
@@ -45,15 +35,14 @@ def fetch_podcast(client, person, get=None):
 
 
 DEFAULT_FETCHERS = {
-    # twitter / xhs / wechat 2026-09-26 从 TikHub 切到 Asklear(TikHub 欠费 402)
-    "twitter": social.fetch_twitter,
+    # 2026-12-06 切回 TikHub（停用 Asklear，不再依赖 ASKLEAR_API_KEY）
+    "twitter": tikhub.fetch_twitter,
     "xueqiu": xueqiu.fetch_xueqiu,   # 直连雪球,不走任何数据商
-    "xhs": social.fetch_xhs,
-    "wechat": social.fetch_wechat,
+    "xhs": tikhub.fetch_xhs,
+    "wechat": tikhub.fetch_wechat,
     "rss": rss.fetch_rss,                # Substack / 个人博客,任何自带 feed 的人
     "podcast": fetch_podcast,   # 小宇宙 + 英文 RSS 播客,见上面的分流
     "blog": blogs.fetch_blog,      # Anthropic / OpenAI,没有 RSS 只能直接抓
-    "linkedin": linkedin.fetch_linkedin,  # 走 Asklear,TikHub 的 LinkedIn 全线 400
 }
 
 
@@ -142,8 +131,14 @@ def main(argv=None):
     sources = models.load_sources(sources_path)
     settings = models.load_settings(sources_path)
 
-    # 没有渠道再走 TikHub 了。fetch(client, person) 的签名保留,client 传 None
-    client = None
+    client = tikhub.TikHub(os.environ.get("TIKHUB_API_KEY"))
+    try:
+        bal = client.balance()
+    except Exception as e:
+        warn(f"余额查询失败,跳过告警(不影响抓取): {e}")
+        bal = None
+    if bal is not None and bal < 2.0:
+        warn(f"TikHub 余额仅剩 ${bal:.2f},请及时充值")
 
     now = datetime.now(timezone.utc)
     iso = lambda h: (now - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
@@ -188,7 +183,7 @@ def main(argv=None):
               file=sys.stderr)
     publish.upload_r2("discover/index.json", merged)
 
-    print(f"共 {len(posts)} 条")
+    print(f"共 {len(posts)} 条,TikHub 调用 {client.calls} 次")
     print(f"已上传 {shard_key} 与 discover/index.json")
     print(f"索引 {len(merged['days'])} 天: {[d['date'] for d in merged['days']]}")
     print(f"stats: {stats}")

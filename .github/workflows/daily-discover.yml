@@ -1,16 +1,15 @@
 name: daily discover
 
-# 替代原 Claude Cloud Routine：每天 09:00 北京时间（01:00 UTC）自动跑完
-# GitHub 榜单 → 主采集 → R2 上传 → 产出核对，也支持在 Actions 页面一键手动触发。
+# 替代原 Claude Cloud Routine：每周日 09:00 北京时间（01:00 UTC）自动跑完
+# GitHub 榜单 → 主采集（TikHub + RSS/播客/博客）→ R2 上传 → 产出核对，支持一键手动触发。
 #
 # 所需 Secrets（Settings -> Secrets and variables -> Actions）：
-#   必填（已配）：R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY
-#   社交渠道（Twitter / 小红书 / 公众号 / LinkedIn）：ASKLEAR_API_KEY
+#   必填：R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / TIKHUB_API_KEY
 #   可选（打新 & 财报日历，读取私有仓库 kenzhangjie/claude）：CLAUDE_REPO_TOKEN
 
 on:
   schedule:
-    - cron: "0 1 * * *"
+    - cron: "0 1 * * 0"
   workflow_dispatch:
 
 concurrency:
@@ -62,7 +61,6 @@ jobs:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          ASKLEAR_API_KEY: ${{ secrets.ASKLEAR_API_KEY }}
           TIKHUB_API_KEY: ${{ secrets.TIKHUB_API_KEY }}
         run: |
           set -o pipefail
