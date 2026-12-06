@@ -1,0 +1,110 @@
+name: daily discover
+
+# 替代原 Claude Cloud Routine：每天 09:00 北京时间（01:00 UTC）自动跑完
+# GitHub 榜单 → 主采集 → R2 上传 → 产出核对，也支持在 Actions 页面一键手动触发。
+#
+# 所需 Secrets（Settings -> Secrets and variables -> Actions）：
+#   必填（已配）：R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY
+#   社交渠道（Twitter / 小红书 / 公众号 / LinkedIn）：ASKLEAR_API_KEY
+#   可选（打新 & 财报日历，读取私有仓库 kenzhangjie/claude）：CLAUDE_REPO_TOKEN
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-discover-run
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout daily-discover
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python3 -m pip install --quiet pyyaml
+
+      - name: 1. 刷新 GitHub 榜单到 R2 (radar/github.json)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 sync_to_r2.py
+
+      - name: 2. 拉取跨仓库市场脚本（可选：kenzhangjie/claude）
+        env:
+          CLAUDE_REPO_TOKEN: ${{ secrets.CLAUDE_REPO_TOKEN }}
+        run: |
+          set -uo pipefail
+          if [ -z "${CLAUDE_REPO_TOKEN:-}" ]; then
+            echo "SKIP: 未配置 CLAUDE_REPO_TOKEN，跳过打新/财报日历（帖子流不受影响）"
+            exit 0
+          fi
+          mkdir -p ../ipo-earnings
+          BASE="https://raw.githubusercontent.com/kenzhangjie/claude/main/ipo-earnings"
+          for f in fetch_market.py watchlist.yaml; do
+            code=$(curl -sS --max-time 30 -H "Authorization: token ${CLAUDE_REPO_TOKEN}" \
+              -o "../ipo-earnings/$f" -w "%{http_code}" "$BASE/$f")
+            echo "$f -> HTTP $code"
+          done
+
+      - name: 3. 运行主采集与 R2 发布 (run.py)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          ASKLEAR_API_KEY: ${{ secrets.ASKLEAR_API_KEY }}
+          TIKHUB_API_KEY: ${{ secrets.TIKHUB_API_KEY }}
+        run: |
+          set -o pipefail
+          python3 run.py 2>warn.log
+          echo "=== WARN LOG (tail 40) ==="
+          tail -40 warn.log || true
+
+      - name: 4. 核对 R2 产出并生成运行摘要
+        run: |
+          set -euo pipefail
+          TODAY=$(TZ='Asia/Shanghai' date +%F)
+          R2="https://pub-42a2b5c1ec984024833f48ca358f4571.r2.dev"
+          idx_code=$(curl -sS -A "Mozilla/5.0" --max-time 30 "$R2/discover/index.json" -o /tmp/idx.json -w "%{http_code}")
+          sh_code=$(curl -sS -A "Mozilla/5.0" --max-time 60 "$R2/discover/$TODAY.json" -o /tmp/shard.json -w "%{http_code}")
+          echo "index.json -> HTTP $idx_code | $TODAY.json -> HTTP $sh_code"
+          [ "$idx_code" = "200" ] && [ "$sh_code" = "200" ]
+
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, os
+
+          idx = json.load(open('/tmp/idx.json'))
+          sh = json.load(open('/tmp/shard.json'))
+          days = idx.get('days') or []
+          posts = sh.get('posts') or []
+          stats = sh.get('stats') or {}
+          market = sh.get('market') or {}
+          radar = sh.get('radar') or {}
+
+          print(f"## Daily Discover 产出核对 ({sh.get('date')})")
+          print()
+          print(f"- **分片日期**: `{sh.get('date')}` | **去重总条数**: **{len(posts)}**")
+          print(f"- **索引最新一天**: `{days[0] if days else '无'}` | **索引总天数**: **{len(days)}**")
+          print(f"- **市场块**: Polymarket `{len(market.get('polymarket') or [])}` · IPO `{len(market.get('ipo') or [])}` · Earnings `{len(market.get('earnings') or [])}`")
+          print(f"- **榜单块**: " + ", ".join(f"{k}: `{len(v)}`" for k, v in radar.items()))
+          print()
+          print("| 渠道 | 条数 | 状态 | 备注 |")
+          print("| :--- | :---: | :---: | :--- |")
+          for ch, st in stats.items():
+              ok = "✅ ok" if st.get("ok") else "❌ fail"
+              err = (st.get("error") or "").replace("|", "/").replace("\n", " ")[:120]
+              print(f"| `{ch}` | {st.get('count', 0)} | {ok} | {err} |")
+
+          if not days or days[0].get("date") != sh.get("date") or days[0].get("total") != len(posts):
+              raise SystemExit("ERROR: index.json 与当日分片不一致！")
+          PY
