@@ -165,8 +165,7 @@ class TestStatsCountMatchesIndexTotal(unittest.TestCase):
                 post("dup-tw", "twitter", "same breaking news", t_early),
                 post("solo-tw", "twitter", "unrelated tweet", t_mid),
             ],
-            "xhs": lambda c, p: [post("dup-xhs", "xhs", "same breaking news", t_late)],
-            "wechat": lambda c, p: [],
+            "wechat": lambda c, p: [post("dup-wx", "wechat", "same breaking news", t_late)],
         }
 
         class FakeClient:
@@ -194,10 +193,10 @@ class TestStatsCountMatchesIndexTotal(unittest.TestCase):
         day_entry = uploaded["discover/index.json"]["days"][0]
 
         self.assertEqual(sum(st["count"] for st in shard["stats"].values()), day_entry["total"])
-        # xhs 那条被去重(同文重复、ts 更晚)清空,但渠道仍要留在 stats 里,ok 不受影响
-        self.assertIn("xhs", shard["stats"])
-        self.assertEqual(shard["stats"]["xhs"]["count"], 0)
-        self.assertTrue(shard["stats"]["xhs"]["ok"])
+        # wechat 那条被去重(同文重复、ts 更晚)清空,但渠道仍要留在 stats 里,ok 不受影响
+        self.assertIn("wechat", shard["stats"])
+        self.assertEqual(shard["stats"]["wechat"]["count"], 0)
+        self.assertTrue(shard["stats"]["wechat"]["ok"])
 
 
 class TestLoadMarket(unittest.TestCase):

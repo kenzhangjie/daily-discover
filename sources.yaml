@@ -48,13 +48,12 @@ twitter:
   - {id: "angjiang", name: "Angela Jiang", note: " Anthropic Head of Product, Claude Platform"}
   - {id: "addyosmani", name: "Addy Osmani", note: " Claude Code @anthropicai"}
 
-xhs:
-  # id = 小红书用户 id(24 位十六进制)。主页 URL xiaohongshu.com/user/profile/<id>
-  - {id: "6065978600000000010076c6", name: "大卫翁", note: "大卫翁"}
-  - {id: "5d44e926000000001100d215", name: "参考答案阅览室", note: "参考答案阅览室"}
-  - {id: "5597b4c562a60c59483354e2", name: "Vivi女士在创业", note: "Vivi女士在创业"}
-  - {id: "606114450000000001000fd5", name: "朱哲清Bill", note: "朱哲清Bill"}
-  - {id: "64055dbc0000000029017fe7", name: "硬地骇客", note: "硬地骇客"}
+# xhs: (2026-12-06 暂时停用：TikHub app_v2 小红书上游全线 400，恢复后取消注释并在 run.py 重新挂回即可)
+#   - {id: "6065978600000000010076c6", name: "大卫翁", note: "大卫翁"}
+#   - {id: "5d44e926000000001100d215", name: "参考答案阅览室", note: "参考答案阅览室"}
+#   - {id: "5597b4c562a60c59483354e2", name: "Vivi女士在创业", note: "Vivi女士在创业"}
+#   - {id: "606114450000000001000fd5", name: "朱哲清Bill", note: "朱哲清Bill"}
+#   - {id: "64055dbc0000000029017fe7", name: "硬地骇客", note: "硬地骇客"}
 
 
 wechat:

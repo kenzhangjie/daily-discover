@@ -35,7 +35,6 @@ def fetch_podcast(client, person, get=None):
 
 DEFAULT_FETCHERS = {
     "twitter": tikhub.fetch_twitter,
-    "xhs": tikhub.fetch_xhs,
     "wechat": tikhub.fetch_wechat,
     "rss": rss.fetch_rss,
     "podcast": fetch_podcast,
