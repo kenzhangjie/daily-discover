@@ -44,9 +44,12 @@ jobs:
           mkdir -p ../ipo-earnings
           BASE="https://raw.githubusercontent.com/kenzhangjie/claude/main/ipo-earnings"
           for f in fetch_market.py watchlist.yaml; do
-            code=$(curl -sS --max-time 30 -H "Authorization: token ${CLAUDE_REPO_TOKEN}" \
+            code=$(curl -sS --max-time 30 -H "Authorization: Bearer ${CLAUDE_REPO_TOKEN}" \
               -o "../ipo-earnings/$f" -w "%{http_code}" "$BASE/$f")
             echo "$f -> HTTP $code"
+            if [ "$code" != "200" ]; then
+              rm -f "../ipo-earnings/$f"
+            fi
           done
 
       - name: 2. 运行主采集与 R2 发布 (run.py)
