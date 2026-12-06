@@ -46,6 +46,7 @@ twitter:
   - {id: "Khazix0918", name: "数字生命卡兹克", note: "数字生命卡兹克"}
   - {id: "katelyn_lesse", name: "Katelyn Lesse", note: "Anthropic Head of Platform Engineering"}
   - {id: "angjiang", name: "Angela Jiang", note: " Anthropic Head of Product, Claude Platform"}
+  - {id: "addyosmani", name: "Addy Osmani", note: " Claude Code @anthropicai"}
 
 xueqiu:
   # id = 雪球用户数字 id。主页 URL xueqiu.com/u/<id> 里的那串数字
