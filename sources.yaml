@@ -80,6 +80,23 @@ rss:
   #   anthropic.com / claude.com 的博客没有任何 RSS 端点(/rss.xml、/news/rss.xml、
   #   /engineering/rss.xml 全 404)
 
+xueqiu:
+  # id = 雪球用户数字 id。主页 URL xueqiu.com/u/<id> 里的那串数字
+  - {id: "8152922548", name: "今日话题", note: "雪球官方话题号"}
+  - {id: "2245748859", name: "就叫姜诚", note: "就叫姜诚"}
+  - {id: "1955602780", name: "不明真相的群众", note: "不明真相的群众"}
+  - {id: "9650668145", name: "管我财", note: "管我财"}
+  - {id: "1247347556", name: "大道无形我有型", note: "大道无形我有型"}
+  - {id: "9887656769", name: "梁宏", note: "梁宏"}
+  - {id: "6623660105", name: "刘成岗", note: "刘成岗"}
+  - {id: "1994842497", name: "一言不合打你鹅", note: "一言不合打你鹅"}
+  - {id: "9598793634", name: "陈达美股投资", note: "陈达美股投资"}
+  - {id: "1998357586", name: "伯言2020", note: "伯言2020"}
+  - {id: "3167081651", name: "forcode", note: "forcode"}
+  - {id: "3408310156", name: "胡涂的森林", note: "胡涂的森林"}
+  - {id: "1965894836", name: "PaulWu", note: "PaulWu"}
+  - {id: "9089343523", name: "我是表好胚", note: "我是表好胚"}
+
 podcast:
   # 中英文播客混在这一张名单上,页面上也是同一个「播客」渠道。
   # 两种写法,run.fetch_podcast 按有没有 feed 分流:
