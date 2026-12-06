@@ -201,12 +201,14 @@ class TestStatsCountMatchesIndexTotal(unittest.TestCase):
 
 
 class TestLoadMarket(unittest.TestCase):
-    def test_import_failure_degrades_instead_of_raising(self):
+    def test_import_failure_degrades_ipo_but_keeps_polymarket(self):
         # here 指向一个不存在 ipo-earnings/fetch_market.py 的目录,
-        # 触发真实 ImportError,而不是靠 mock 假装失败
+        # ipo/earnings 降级为空,但独立的 Polymarket 依然照常产出
+        import market as market_mod
         missing_here = "/tmp/does-not-exist-daily-discover-test"
-        market = run.load_market(missing_here)
-        self.assertEqual(market, {"polymarket": [], "ipo": [], "earnings": []})
+        with mock.patch.object(market_mod, "fetch_polymarket", return_value=[{"question": "Q"}]):
+            res = run.load_market(missing_here)
+        self.assertEqual(res, {"polymarket": [{"question": "Q"}], "ipo": [], "earnings": []})
 
 
 class TestNoRealNetwork(unittest.TestCase):

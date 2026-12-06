@@ -216,62 +216,61 @@ def fetch_polymarket(get=None, config=None):
     return entries[:cfg["total_cap"]]
 
 
-def build_market(fm, polymarket=None, pm_config=None):
+def build_market(fm=None, polymarket=None, pm_config=None):
     ipo = []
-    try:
-        a_result = fm.fetch_a_ipo(fm.beijing_today()) or {}
-    except Exception as e:  # noqa: BLE001 —— 单源失败不拖垮整批
-        _warn(f"fetch_a_ipo 失败,跳过 A股日历: {e}")
-        a_result = {}
-    for row in a_result.get("upcoming") or []:
-        if row.get("apply_date") and row.get("name"):
-            ipo.append({"name": row["name"], "date": row["apply_date"], "note": "A股申购"})
-
-    try:
-        hk_rows = fm.fetch_hk_ipo() or []
-    except Exception as e:  # noqa: BLE001
-        _warn(f"fetch_hk_ipo 失败,跳过港股日历: {e}")
-        hk_rows = []
-    for row in hk_rows:
-        listing = row.get("listing_date")
-        if listing and row.get("name"):
-            ipo.append({"name": row["name"], "date": listing.replace("/", "-"),
-                        "note": "港股上市"})
-
     earnings = []
 
-    try:
-        wl_path = os.path.join(os.path.dirname(fm.__file__), "watchlist.yaml")
-        with open(wl_path, encoding="utf-8") as f:
-            watch = fm.parse_watchlist(f.read())
-        today = fm.beijing_today()
-    except Exception as e:  # noqa: BLE001 —— 没有 watchlist 就无从查起,整源跳过
-        _warn(f"读取 watchlist 失败,跳过美股财报日历: {e}")
-        watch = None
+    if fm is not None:
+        try:
+            a_result = fm.fetch_a_ipo(fm.beijing_today()) or {}
+        except Exception as e:  # noqa: BLE001 —— 单源失败不拖垮整批
+            _warn(f"fetch_a_ipo 失败,跳过 A股日历: {e}")
+            a_result = {}
+        for row in a_result.get("upcoming") or []:
+            if row.get("apply_date") and row.get("name"):
+                ipo.append({"name": row["name"], "date": row["apply_date"], "note": "A股申购"})
 
-    if watch is not None:
-        for i in range(US_LOOKAHEAD_DAYS + 1):
-            day = today + datetime.timedelta(days=i)
-            try:
-                rows = fm.fetch_us_calendar(day, watch) or []
-            except Exception as e:  # noqa: BLE001 —— 单天失败不该拖累其余天数
-                _warn(f"fetch_us_calendar({day}) 失败,跳过这一天: {e}")
-                continue
-            for row in rows:
-                if not row.get("name") and not row.get("symbol"):
+        try:
+            hk_rows = fm.fetch_hk_ipo() or []
+        except Exception as e:  # noqa: BLE001
+            _warn(f"fetch_hk_ipo 失败,跳过港股日历: {e}")
+            hk_rows = []
+        for row in hk_rows:
+            listing = row.get("listing_date")
+            if listing and row.get("name"):
+                ipo.append({"name": row["name"], "date": listing.replace("/", "-"),
+                            "note": "港股上市"})
+
+        try:
+            wl_path = os.path.join(os.path.dirname(fm.__file__), "watchlist.yaml")
+            with open(wl_path, encoding="utf-8") as f:
+                watch = fm.parse_watchlist(f.read())
+            today = fm.beijing_today()
+        except Exception as e:  # noqa: BLE001 —— 没有 watchlist 就无从查起,整源跳过
+            _warn(f"读取 watchlist 失败,跳过美股财报日历: {e}")
+            watch = None
+
+        if watch is not None:
+            for i in range(US_LOOKAHEAD_DAYS + 1):
+                day = today + datetime.timedelta(days=i)
+                try:
+                    rows = fm.fetch_us_calendar(day, watch) or []
+                except Exception as e:  # noqa: BLE001 —— 单天失败不该拖累其余天数
+                    _warn(f"fetch_us_calendar({day}) 失败,跳过这一天: {e}")
                     continue
-                # note 写「代码 + 盘前/盘后」。块标题已经写了「财报」,每行再重复
-                # 一遍是浪费;代码是 Ken 实际认的东西,时段决定当晚还是次日看。
-                when = row.get("time") or ""
-                sym = row.get("symbol") or ""
-                earnings.append({
-                    "name": row.get("name") or sym,
-                    "date": day.isoformat(),
-                    "note": " ".join(x for x in (sym, when) if x and x != "未知"),
-                })
+                for row in rows:
+                    if not row.get("name") and not row.get("symbol"):
+                        continue
+                    when = row.get("time") or ""
+                    sym = row.get("symbol") or ""
+                    earnings.append({
+                        "name": row.get("name") or sym,
+                        "date": day.isoformat(),
+                        "note": " ".join(x for x in (sym, when) if x and x != "未知"),
+                    })
 
-    ipo.sort(key=lambda e: e["date"])
-    earnings.sort(key=lambda e: e["date"])
+        ipo.sort(key=lambda e: e["date"])
+        earnings.sort(key=lambda e: e["date"])
 
     if polymarket is None:
         try:

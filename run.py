@@ -12,7 +12,6 @@ import radar as radar_mod
 import rss
 import tikhub
 import xiaoyuzhou
-import xueqiu
 
 # 2026-12-06 改为每周日跑一次：常规渠道用 8 天窗口（7 天 + 1 天余量），低频渠道用 14 天
 CUTOFF_HOURS = 24 * 8
@@ -35,43 +34,13 @@ def fetch_podcast(client, person, get=None):
 
 
 DEFAULT_FETCHERS = {
-    # 2026-12-06 切回 TikHub（停用 Asklear，不再依赖 ASKLEAR_API_KEY）
     "twitter": tikhub.fetch_twitter,
-    "xueqiu": xueqiu.fetch_xueqiu,   # 直连雪球,不走任何数据商
     "xhs": tikhub.fetch_xhs,
     "wechat": tikhub.fetch_wechat,
-    "rss": rss.fetch_rss,                # Substack / 个人博客,任何自带 feed 的人
-    "podcast": fetch_podcast,   # 小宇宙 + 英文 RSS 播客,见上面的分流
-    "blog": blogs.fetch_blog,      # Anthropic / OpenAI,没有 RSS 只能直接抓
+    "rss": rss.fetch_rss,
+    "podcast": fetch_podcast,
+    "blog": blogs.fetch_blog,
 }
-
-
-def rotate_slots(sources, day_index=None):
-    """按 slot 轮询,返回**只用于抓取**的名单副本。
-
-    为什么要轮:LinkedIn 是 84 积分/次,全员每天拉 = 12 × 84 = 1008 积分/天,
-    别的渠道加起来才 $0.1/天。分四组每天只拉一组 → 252 积分/天。
-    LinkedIn 的 KOL 一周发 2-3 条,四天延迟够用;而且一次就返回 50 条、
-    跨度近四个月(2026-09-21 实测 chamath),拉勤了纯属浪费。
-
-    只影响抓谁,**不影响 sources 本身** —— main 里的 authors(侧栏"我的信息源
-    清单")仍按全量建。否则侧栏会一天只剩三个人,看着像名单被删了。
-
-    没有 slot 字段的条目每天都抓,所以其他渠道完全不受影响。
-    """
-    if day_index is None:
-        day_index = datetime.now(timezone.utc).timetuple().tm_yday
-    out = {}
-    for channel, people in sources.items():
-        slotted = [p for p in people if p.get("slot") is not None]
-        if not slotted:
-            out[channel] = people
-            continue
-        groups = sorted({int(p["slot"]) for p in slotted})
-        today = groups[day_index % len(groups)]
-        out[channel] = [p for p in people
-                        if p.get("slot") is None or int(p["slot"]) == today]
-    return out
 
 
 def warn(msg):
@@ -79,14 +48,18 @@ def warn(msg):
 
 
 def load_market(here, pm_config=None):
-    """打新日历是补充品,帖子流才是主交付 —— 导入/构建失败要降级,不能拖垮已抓到的帖子。"""
+    """Polymarket 独立抓取；打新/财报依赖跨仓 fetch_market.py，缺时只降级这两项而不影响 Polymarket。"""
+    fm = None
     try:
         sys.path.insert(0, os.path.join(here, "..", "ipo-earnings"))
-        import fetch_market as fm
-        import market as market_mod
+        import fetch_market as fm  # noqa: PLC0415
+    except Exception as e:
+        warn(f"fetch_market.py 不可用，打新/财报降级为空（Polymarket 与帖子流不受影响）: {e}")
+    try:
+        import market as market_mod  # noqa: PLC0415
         return market_mod.build_market(fm, pm_config=pm_config)
     except Exception as e:
-        warn(f"市场数据不可用,跳过(帖子流不受影响): {e}")
+        warn(f"市场数据整体不可用，跳过: {e}")
         return {"polymarket": [], "ipo": [], "earnings": []}
 
 
@@ -142,8 +115,7 @@ def main(argv=None):
 
     now = datetime.now(timezone.utc)
     iso = lambda h: (now - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
-    # 抓取用轮询后的名单,authors(侧栏)仍用全量 sources
-    posts, stats = collect(client, rotate_slots(sources), iso(CUTOFF_HOURS),
+    posts, stats = collect(client, sources, iso(CUTOFF_HOURS),
                            slow_cutoff_iso=iso(SLOW_CUTOFF_HOURS))
     posts = dedup.dedup(posts)
 

@@ -32,20 +32,13 @@ jobs:
       - name: Install PyYAML
         run: python3 -m pip install --quiet pyyaml
 
-      - name: 1. 刷新 GitHub 榜单到 R2 (radar/github.json)
-        env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 sync_to_r2.py
-
-      - name: 2. 拉取跨仓库市场脚本（可选：kenzhangjie/claude）
+      - name: 1. 拉取跨仓库市场脚本（打新 / 财报日历：kenzhangjie/claude）
         env:
           CLAUDE_REPO_TOKEN: ${{ secrets.CLAUDE_REPO_TOKEN }}
         run: |
           set -uo pipefail
           if [ -z "${CLAUDE_REPO_TOKEN:-}" ]; then
-            echo "SKIP: 未配置 CLAUDE_REPO_TOKEN，跳过打新/财报日历（帖子流不受影响）"
+            echo "SKIP: 未配置 CLAUDE_REPO_TOKEN，跳过打新/财报日历（Polymarket 与帖子流不受影响）"
             exit 0
           fi
           mkdir -p ../ipo-earnings
@@ -56,19 +49,20 @@ jobs:
             echo "$f -> HTTP $code"
           done
 
-      - name: 3. 运行主采集与 R2 发布 (run.py)
+      - name: 2. 运行主采集与 R2 发布 (run.py)
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           TIKHUB_API_KEY: ${{ secrets.TIKHUB_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -o pipefail
           python3 run.py 2>warn.log
           echo "=== WARN LOG (tail 40) ==="
           tail -40 warn.log || true
 
-      - name: 4. 核对 R2 产出并生成运行摘要
+      - name: 3. 核对 R2 产出并生成运行摘要
         run: |
           set -euo pipefail
           TODAY=$(TZ='Asia/Shanghai' date +%F)

@@ -14,10 +14,21 @@ HN_PAYLOAD = {"hits": [
     {"objectID": "3", "title": "没有外链的", "points": 200, "num_comments": 5},
 ]}
 
+GH_SEARCH_PAYLOAD = {"items": [
+    {"full_name": "owner/small", "html_url": "https://github.com/owner/small",
+     "stargazers_count": 900, "description": "小的"},
+    {"full_name": "owner/big", "html_url": "https://github.com/owner/big",
+     "stargazers_count": 5000, "description": "大的"},
+]}
+
+GH_RELEASE_PAYLOAD = {
+    "tag_name": "v1.2.3",
+    "html_url": "https://github.com/anthropics/claude-code/releases/tag/v1.2.3",
+    "published_at": "2026-09-13T00:00:00Z",
+}
+
 
 def scripted(mapping, errors=()):
-    """按 URL 子串返回预设**文本**(取数器统一返回文本,JSON 由调用方解);
-    命中 errors 里的子串则抛错。"""
     seen = []
 
     def get(url):
@@ -59,52 +70,34 @@ class TestHN(unittest.TestCase):
         self.assertEqual(radar.fetch_hn(get=scripted({"hn.algolia": {"hits": []}})), [])
 
 
-GH_RADAR = {
-    "trending": [
-        {"title": "owner/small", "url": "https://github.com/owner/small",
-         "score": 900, "note": "小的"},
-        {"title": "owner/big", "url": "https://github.com/owner/big",
-         "score": 5000, "note": "大的"},
-    ],
-    "releases": [
-        {"title": "x/y v1.2.3", "url": "https://github.com/x/y/releases/tag/v1.2.3",
-         "published": "2026-09-13", "note": ""},
-    ],
-}
-
-
-class TestGithubViaR2Bridge(unittest.TestCase):
-    """沙盒里 github.com 和 api.github.com 全被代理拦掉(2026-09-14 两次实测 403),
-    只放行 raw.githubusercontent.com。所以这两组由 GitHub Actions 预先算好摆到 R2,
-    这里只读那个 JSON。"""
-
-    def test_reads_the_bridge_json_not_github(self):
-        get = scripted({"radar/github.json": GH_RADAR})
-        radar.fetch_github_trending(get=get)
-        radar.fetch_github_releases(get=get)
-        self.assertTrue(get.seen)
-        for url in get.seen:
-            self.assertNotIn("github.com/", url.replace("raw.githubusercontent.com/", ""))
-            self.assertIn("radar/github.json", url)
-
+class TestGithubDirectApi(unittest.TestCase):
     def test_trending_sorted_by_stars(self):
-        rows = radar.fetch_github_trending(get=scripted({"radar/github.json": GH_RADAR}))
+        rows = radar.fetch_github_trending(get=scripted({"api.github.com/search": GH_SEARCH_PAYLOAD}))
         self.assertEqual([r["title"] for r in rows], ["owner/big", "owner/small"])
+        self.assertEqual(rows[0]["score"], 5000)
 
-    def test_releases_passed_through(self):
-        rows = radar.fetch_github_releases(get=scripted({"radar/github.json": GH_RADAR}))
-        self.assertEqual(rows[0]["title"], "x/y v1.2.3")
+    def test_releases_fetched_per_repo(self):
+        rows = radar.fetch_github_releases(
+            get=scripted({"/releases/latest": GH_RELEASE_PAYLOAD}),
+            repos=("anthropics/claude-code",),
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["title"], "anthropics/claude-code v1.2.3")
+        self.assertEqual(rows[0]["published"], "2026-09-13")
 
-    def test_bridge_missing_keys_is_not_an_error(self):
-        """Actions 那边某一组取不到时会写成空数组,这里不能因此炸掉。"""
-        get = scripted({"radar/github.json": {}})
-        self.assertEqual(radar.fetch_github_trending(get=get), [])
-        self.assertEqual(radar.fetch_github_releases(get=get), [])
+    def test_one_repo_release_failure_does_not_break_others(self):
+        get = scripted(
+            {"openai/openai-python": GH_RELEASE_PAYLOAD},
+            errors=("anthropics/claude-code",),
+        )
+        rows = radar.fetch_github_releases(get=get)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("openai/openai-python", rows[0]["title"])
 
-    def test_bridge_unreachable_degrades_in_build_radar(self):
+    def test_github_unreachable_degrades_in_build_radar(self):
         def get(url):
-            if "radar/github.json" in url:
-                raise RuntimeError("R2 挂了")
+            if "api.github.com" in url:
+                raise RuntimeError("GitHub 挂了")
             return ALL_SOURCES(url)
 
         r = radar.build_radar(get=get)
@@ -117,11 +110,12 @@ PG_INDEX = '<html><a href="powerful.html">Making Startups Powerful</a></html>'
 
 
 def ALL_SOURCES(url):
-    """一个取数器喂四种载荷。"""
     if "hn.algolia" in url:
         return json.dumps(HN_PAYLOAD)
-    if "radar/github.json" in url:
-        return json.dumps(GH_RADAR)
+    if "api.github.com/search" in url:
+        return json.dumps(GH_SEARCH_PAYLOAD)
+    if "/releases/latest" in url:
+        return json.dumps(GH_RELEASE_PAYLOAD)
     if "articles.html" in url:
         return PG_INDEX
     return "September 2026"
@@ -129,8 +123,6 @@ def ALL_SOURCES(url):
 
 class TestBuildRadar(unittest.TestCase):
     def test_merges_every_source(self):
-        """一个注入的 get 服务全部四个源:HN 是 JSON、trending 是 HTML、
-        releases 是 Atom、PG 是 HTML —— 取数器统一返回文本才做得到。"""
         r = radar.build_radar(get=ALL_SOURCES)
         self.assertEqual(sorted(r),
                          ["github_releases", "github_trending", "hn", "paulgraham"])
@@ -148,8 +140,6 @@ class TestBuildRadar(unittest.TestCase):
         self.assertTrue(r["paulgraham"])
 
     def test_everything_down_returns_an_empty_skeleton_not_an_exception(self):
-        """榜单是补充品,必须降级。这与 publish.upload_r2 必须抛错是刻意相反的:
-        那是唯一交付出口,静默失败等于页面停更而没人知道。"""
         def boom(url):
             raise RuntimeError("all down")
 
